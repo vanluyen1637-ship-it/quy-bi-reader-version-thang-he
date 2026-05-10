@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>E-Reader Pro - Album Manager</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+    <style>
+        :root { --hako: #36a189; --bg: #1a1a1a; --text: #ccc; --card: #242424; --danger: #ff4444; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding-bottom: 85px; }
+        
+        /* Library UI */
+        #library { padding: 20px; }
+        .lib-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid var(--hako); padding-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+        
+        /* Album UI */
+        .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; }
+        .album-item { background: #2d2d2d; border-radius: 12px; padding: 20px 15px; text-align: center; cursor: pointer; border: 2px solid #444; position: relative; transition: 0.3s; }
+        .album-item:hover { border-color: var(--hako); transform: translateY(-3px); }
+        .album-icon { font-size: 45px; margin-bottom: 10px; display: block; }
+        .album-title { font-weight: bold; font-size: 15px; color: #fff; }
+        .del-album-btn { position: absolute; top: 8px; right: 8px; background: none; border: none; color: #666; font-size: 18px; cursor: pointer; z-index: 5; }
+        .del-album-btn:hover { color: var(--danger); }
+
+        /* Book UI */
+        .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 15px; }
+        .book-item { background: var(--card); padding: 10px; border-radius: 10px; text-align: center; position: relative; border: 1px solid #333; cursor: pointer; }
+        .book-item img { width: 100%; height: 180px; object-fit: cover; border-radius: 5px; background: #000; }
+        .book-title { font-size: 13px; margin: 8px 0; height: 36px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-weight: 500; }
+        
+        /* Move/Delete controls on book */
+        .book-controls { display: flex; flex-direction: column; gap: 5px; margin-top: 5px; }
+        .move-select { background: #111; color: var(--hako); border: 1px solid #444; font-size: 11px; padding: 4px; border-radius: 4px; width: 100%; cursor: pointer; }
+        .del-book-btn { position: absolute; top: 5px; right: 5px; background: rgba(255,68,68,0.9); color: white; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; font-size: 12px; z-index: 5; }
+
+        /* Global Buttons */
+        .btn { padding: 8px 15px; border-radius: 6px; border: none; font-weight: bold; cursor: pointer; font-size: 13px; }
+        .btn-primary { background: var(--hako); color: white; }
+        .btn-outline { background: none; border: 1px solid #555; color: #ccc; }
+
+        /* Reader View - Giữ nguyên logic các bản fix trước */
+        #reader { display: none; }
+        header { background: #000; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1000; border-bottom: 1px solid #333; }
+        #viewer { max-width: 800px; margin: 0 auto; padding: 20px; font-size: 20px; }
+        .story-p { margin-bottom: 1.8em; padding: 5px 15px; border-radius: 8px; border-left: 4px solid transparent; }
+        .reading-active { background: rgba(54, 161, 137, 0.15) !important; border-left-color: var(--hako); }
+        
+        #sidebar { position: fixed; left: -300px; top: 0; width: 300px; height: 100%; background: #222; z-index: 2000; transition: 0.3s; overflow-y: auto; }
+        #sidebar.open { left: 0; }
+        .chap-item { padding: 15px; border-bottom: 1px solid #333; cursor: pointer; }
+        .current { color: var(--hako); background: #2d2d2d; font-weight: bold; }
+
+        .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(10,10,10,0.98); padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #333; z-index: 1000; }
+        .play-btn { width: 52px; height: 52px; border-radius: 50%; background: var(--hako); border: none; color: white; font-size: 24px; }
+    </style>
+</head>
+<body onclick="initAudio()">
+
+<div id="library">
+    <div class="lib-header">
+        <h2 id="libTitle" style="color:var(--hako); margin:0;">THƯ VIỆN</h2>
+        <div style="display:flex; gap:10px;">
+            <button id="backBtn" class="btn btn-outline" style="display:none;" onclick="showAlbums()">⇠ QUAY LẠI</button>
+            <button class="btn btn-primary" onclick="createNewAlbum()">+ ALBUM MỚI</button>
+            <button class="btn btn-primary" onclick="document.getElementById('fileIn').click()">+ THÊM TRUYỆN</button>
+        </div>
+    </div>
+
+    <div id="albumArea" class="album-grid"></div>
+    <div id="bookArea" class="book-grid" style="display:none;"></div>
+</div>
+
+<div id="reader">
+    <header>
+        <button onclick="backToLibrary()" class="btn btn-outline">⇠</button>
+        <div id="curTitle" style="flex:1; text-align:center; font-size:13px; color:var(--hako); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:0 10px;"></div>
+        <button onclick="toggleMenu()" style="background:none; border:none; font-size:24px; color:white;">☰</button>
+    </header>
+    <div id="viewer"></div>
+</div>
+
+<div id="sidebar">
+    <div style="background:var(--hako); padding:20px; font-weight:bold; color:white;">MỤC LỤC</div>
+    <div id="chapList"></div>
+</div>
+<div id="overlay" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);display:none;z-index:1500;" onclick="toggleMenu()"></div>
+
+<div class="bottom-bar" id="readerControls" style="display:none;">
+    <button onclick="prevChap()" style="background:none; border:none; color:#888; font-size:24px;">⏮</button>
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+    <button onclick="nextChap()" style="background:none; border:none; color:#888; font-size:24px;">⏭</button>
+</div>
+
+<input type="file" id="fileIn" accept=".epub" style="display:none;">
+
+<script>
+    let db, currentAlbum = "Tất cả truyện", book = null, isReading = false, lineIdx = 0, chapters = [], currentChapIdx = 0, currentBookId = null;
+    const synth = window.speechSynthesis;
+
+    // --- DB SETUP ---
+    const dbReq = indexedDB.open("EpubLibraryDB", 2);
+    dbReq.onupgradeneeded = e => {
+        db = e.target.result;
+        if (!db.objectStoreNames.contains("books")) db.createObjectStore("books", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("albums")) db.createObjectStore("albums", { keyPath: "name" });
+    };
+    dbReq.onsuccess = e => {
+        db = e.target.result;
+        ensureDefaultAlbum();
+        renderLibrary();
+    };
+
+    function ensureDefaultAlbum() {
+        db.transaction("albums", "readwrite").objectStore("albums").put({name: "Tất cả truyện", icon: "📚", canDelete: false});
+    }
+
+    // --- ALBUM LOGIC ---
+    function createNewAlbum() {
+        const name = prompt("Nhập tên Album mới:");
+        if (name && name.trim() !== "") {
+            db.transaction("albums", "readwrite").objectStore("albums").add({name: name.trim(), icon: "📁", canDelete: true});
+            renderLibrary();
+        }
+    }
+
+    async function deleteAlbum(e, albumName) {
+        e.stopPropagation();
+        if (!confirm(`Xóa album "${albumName}"? Các truyện bên trong sẽ được chuyển về "Tất cả truyện".`)) return;
+
+        // 1. Chuyển truyện trong album này về album mặc định
+        const tx = db.transaction(["books", "albums"], "readwrite");
+        const bookStore = tx.objectStore("books");
+        bookStore.getAll().onsuccess = ev => {
+            ev.target.result.forEach(b => {
+                if (b.album === albumName) {
+                    b.album = "Tất cả truyện";
+                    bookStore.put(b);
+                }
+            });
+        };
+        // 2. Xóa album
+        tx.objectStore("albums").delete(albumName);
+        tx.oncomplete = () => renderLibrary();
+    }
+
+    function renderLibrary() {
+        const area = document.getElementById('albumArea');
+        area.innerHTML = "";
+        document.getElementById('libTitle').innerText = "THƯ VIỆN";
+        db.transaction("albums").objectStore("albums").getAll().onsuccess = e => {
+            e.target.result.forEach(album => {
+                const div = document.createElement('div');
+                div.className = "album-item";
+                div.innerHTML = `
+                    ${album.canDelete ? `<button class="del-album-btn" onclick="deleteAlbum(event, '${album.name}')">🗑</button>` : ''}
+                    <span class="album-icon">${album.icon}</span>
+                    <div class="album-title">${album.name}</div>
+                `;
+                div.onclick = () => showBooksInAlbum(album.name);
+                area.appendChild(div);
+            });
+        };
+    }
+
+    // --- BOOK LOGIC ---
+    async function showBooksInAlbum(albumName) {
+        currentAlbum = albumName;
+        document.getElementById('albumArea').style.display = 'none';
+        const bookArea = document.getElementById('bookArea');
+        bookArea.style.display = 'grid';
+        bookArea.innerHTML = "";
+        document.getElementById('backBtn').style.display = 'block';
+        document.getElementById('libTitle').innerText = albumName;
+
+        // Lấy danh sách album để tạo menu "Di chuyển"
+        const albums = await new Promise(res => {
+            db.transaction("albums").objectStore("albums").getAll().onsuccess = ev => res(ev.target.result);
+        });
+
+        db.transaction("books").objectStore("books").getAll().onsuccess = e => {
+            const books = e.target.result.filter(b => b.album === albumName || albumName === "Tất cả truyện");
+            books.forEach(b => {
+                const div = document.createElement('div');
+                div.className = "book-item";
+                div.innerHTML = `
+                    <button class="del-book-btn" onclick="deleteBook(event, '${b.id}')">✕</button>
+                    <img src="${b.cover || 'https://via.placeholder.com/140x180?text=No+Cover'}" onclick="openBook('${b.id}')"/>
+                    <div class="book-title" onclick="openBook('${b.id}')">${b.title}</div>
+                    <div class="book-controls">
+                        <select class="move-select" onclick="event.stopPropagation()" onchange="moveBook('${b.id}', this.value)">
+                            <option value="">📁 Di chuyển tới...</option>
+                            ${albums.map(a => `<option value="${a.name}" ${b.album === a.name ? 'selected' : ''}>${a.name}</option>`).join('')}
+                        </select>
+                    </div>
+                `;
+                bookArea.appendChild(div);
+            });
+        };
+    }
+
+    function moveBook(bookId, newAlbum) {
+        if (!newAlbum) return;
+        db.transaction("books", "readwrite").objectStore("books").get(bookId).onsuccess = e => {
+            const bookData = e.target.result;
+            bookData.album = newAlbum;
+            db.transaction("books", "readwrite").objectStore("books").put(bookData).onsuccess = () => {
+                showBooksInAlbum(currentAlbum);
+            };
+        };
+    }
+
+    function showAlbums() {
+        document.getElementById('albumArea').style.display = 'grid';
+        document.getElementById('bookArea').style.display = 'none';
+        document.getElementById('backBtn').style.display = 'none';
+        renderLibrary();
+    }
+
+    // --- READER & TTS (Giữ nguyên các fix trước) ---
+    document.getElementById('fileIn').onchange = async e => {
+        const file = e.target.files[0]; if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async ev => {
+            const data = ev.target.result;
+            const tempBook = ePub(data);
+            const meta = await tempBook.loaded.metadata;
+            const cover = await tempBook.coverUrl();
+            db.transaction("books", "readwrite").objectStore("books").add({
+                id: "book_" + Date.now(), title: meta.title, cover: cover, data: data, album: currentAlbum
+            }).onsuccess = () => showBooksInAlbum(currentAlbum);
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    function deleteBook(e, id) { e.stopPropagation(); if(confirm("Xóa vĩnh viễn truyện này?")) { db.transaction("books", "readwrite").objectStore("books").delete(id).onsuccess = () => showBooksInAlbum(currentAlbum); } }
+
+    async function openBook(id) {
+        currentBookId = id;
+        db.transaction("books").objectStore("books").get(id).onsuccess = async e => {
+            book = ePub(e.target.result.data);
+            const nav = await book.loaded.navigation; chapters = nav.toc;
+            document.getElementById('library').style.display = 'none';
+            document.getElementById('reader').style.display = 'block';
+            document.getElementById('readerControls').style.display = 'flex';
+            currentChapIdx = parseInt(localStorage.getItem(id + '_chap')) || 0;
+            lineIdx = parseInt(localStorage.getItem(id + '_line')) || 0;
+            loadChapter(currentChapIdx, lineIdx);
+        };
+    }
+
+    async function loadChapter(idx, startLine = 0) {
+        stopRead(); currentChapIdx = idx;
+        localStorage.setItem(currentBookId + '_chap', idx);
+        document.getElementById('viewer').innerHTML = "Đang tải...";
+        const section = book.spine.get(chapters[idx].href);
+        const doc = await section.load(book.load.bind(book));
+        const blocks = doc.querySelectorAll('p, h1, h2, h3, li, blockquote, div');
+        let paras = [];
+        blocks.forEach(el => { if (el.tagName === 'P' || !el.querySelector('p, div')) {
+            let text = el.innerText.trim().replace(/\s+/g, ' ');
+            if (text.length > 2 && !paras.includes(text)) paras.push(text);
+        }});
+        document.getElementById('curTitle').innerText = chapters[idx].label;
+        document.getElementById('viewer').innerHTML = paras.map((t, i) => `<div class="story-p" id="L-${i}" onclick="jumpTo(${i})">${t}</div>`).join('');
+        renderMenu(); lineIdx = startLine;
+        setTimeout(() => document.getElementById(`L-${lineIdx}`)?.scrollIntoView({block:'center'}), 300);
+    }
+
+    function backToLibrary() { stopRead(); document.getElementById('library').style.display = 'block'; document.getElementById('reader').style.display = 'none'; document.getElementById('readerControls').style.display = 'none'; }
+    function initAudio() { if (synth.getVoices().length === 0) synth.getVoices(); }
+    function togglePlay() { if(isReading) stopRead(); else { isReading = true; document.getElementById('playBtn').innerText = "⏸"; speak(); } }
+    function stopRead() { isReading = false; synth.cancel(); document.getElementById('playBtn').innerText = "▶"; }
+    function jumpTo(i) { stopRead(); lineIdx = i; togglePlay(); }
+    function nextChap() { if(currentChapIdx < chapters.length-1) loadChapter(currentChapIdx+1); }
+    function prevChap() { if(currentChapIdx > 0) loadChapter(currentChapIdx-1); }
+    function toggleMenu() { document.getElementById('sidebar').classList.toggle('open'); document.getElementById('overlay').style.display = document.getElementById('sidebar').classList.contains('open') ? 'block' : 'none'; }
+    function renderMenu() {
+        document.getElementById('chapList').innerHTML = chapters.map((c, i) => `<div class="chap-item ${currentChapIdx === i ? 'current' : ''}" onclick="loadChapter(${i});toggleMenu();">${c.label}</div>`).join('');
+    }
+    function speak() {
+        if (!isReading) return;
+        const lines = document.querySelectorAll('.story-p');
+        if (lineIdx >= lines.length) { nextChap(); return; }
+        lines.forEach(l => l.classList.remove('reading-active'));
+        const l = lines[lineIdx]; l.classList.add('reading-active');
+        l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        localStorage.setItem(currentBookId + '_line', lineIdx);
+        const utt = new SpeechSynthesisUtterance(l.innerText);
+        utt.voice = synth.getVoices().find(v => v.lang.includes('vi'));
+        utt.onend = () => { if(isReading) { lineIdx++; speak(); } };
+        synth.speak(utt);
+    }
+</script>
+</body>
+</html>
